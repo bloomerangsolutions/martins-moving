@@ -15,7 +15,7 @@
 // it is live, with no stored state. Not announced: a rollback or a promote of
 // an older build, and a slot Vercel skips (crons are not retried).
 // Preview and local runs never submit: they answer with a dry run.
-// CommonJS with native fetch (Node 18+), no npm deps, like api/quote.js.
+// CommonJS with native fetch (Node 18+) and no npm deps.
 
 const BUILT_AT = require("./_indexnow-built-at.js");
 
@@ -28,6 +28,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const SETTLE_MS = 20 * 60 * 1000; // a deploy is live well inside 20 minutes
 const MAX_URLS = 10000;
 const TIMEOUT_MS = 10000;
+const WINDOW_MS = 10 * 60 * 1000; // Pro crons fire within their minute; a manual run outside this does nothing
 
 function firstRunAfter(builtAt) {
   const offset = CRON_MINUTE * 60 * 1000;
@@ -35,7 +36,7 @@ function firstRunAfter(builtAt) {
 }
 
 function isAnnouncementRun(builtAt, now) {
-  return Math.abs(now - firstRunAfter(builtAt)) < HOUR_MS / 2;
+  return Math.abs(now - firstRunAfter(builtAt)) < WINDOW_MS;
 }
 
 function decodeXml(text) {
@@ -73,23 +74,34 @@ function isSiteProject() {
   return bareHost(productionUrl) === bareHost(new URL(SITE_ORIGIN).host);
 }
 
-// Page URLs in the live sitemap on this site's own host, and the count before the cap.
-async function sitemapUrls() {
-  const host = new URL(SITE_ORIGIN).host;
-  const onHost = (u) => {
+// Page URLs from a sitemap that belong to this site. A URL on the same domain
+// with or without "www." is moved onto SITE_ORIGIN's host, so the submission
+// never names a host other than its own (IndexNow answers 422).
+function ownUrls(urls) {
+  const origin = new URL(SITE_ORIGIN);
+  const own = [];
+  for (const u of urls) {
     try {
-      return new URL(u).host === host;
+      const url = new URL(u);
+      if (bareHost(url.host) !== bareHost(origin.host)) continue;
+      url.host = origin.host;
+      url.protocol = origin.protocol;
+      own.push(url.href);
     } catch {
-      return false;
+      // not a URL; skip it
     }
-  };
-  const root = await fetchText(`${SITE_ORIGIN}/sitemap.xml`);
-  let pages = locs(root);
-  if (/<sitemapindex[\s>]/i.test(root)) {
-    const children = await Promise.all(pages.filter(onHost).map(async (u) => locs(await fetchText(u))));
-    pages = children.flat();
   }
-  const all = [...new Set(pages.filter(onHost))];
+  return own;
+}
+
+// Page URLs in the live sitemap on this site, and the count before the cap.
+async function sitemapUrls() {
+  const root = await fetchText(`${SITE_ORIGIN}/sitemap.xml`);
+  let pages = ownUrls(locs(root));
+  if (/<sitemapindex[\s>]/i.test(root)) {
+    pages = ownUrls((await Promise.all(pages.map(async (u) => locs(await fetchText(u))))).flat());
+  }
+  const all = [...new Set(pages)];
   return { urls: all.slice(0, MAX_URLS), total: all.length };
 }
 
@@ -129,7 +141,12 @@ function log(entry) {
 // project has a CRON_SECRET environment variable.
 function fromCron(req) {
   const secret = process.env.CRON_SECRET;
-  return Boolean(secret) && (req.headers || {}).authorization === `Bearer ${secret}`;
+  const given = String((req.headers || {}).authorization || "");
+  const expected = `Bearer ${secret}`;
+  if (!secret || given.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < given.length; i++) diff |= given.charCodeAt(i) ^ expected.charCodeAt(i);
+  return diff === 0;
 }
 
 module.exports = async function handler(req, res) {
@@ -146,12 +163,12 @@ module.exports = async function handler(req, res) {
     }
   }
 
+  if (!isSiteProject()) return res.status(200).json({ skipped: "another Vercel project owns this site" });
   if (!process.env.CRON_SECRET) {
     log({ ok: false, error: "CRON_SECRET is not set, so the cron cannot be verified" });
     return res.status(500).json({ ok: false, error: "not configured" });
   }
   if (!fromCron(req)) return res.status(401).send("Unauthorized");
-  if (!isSiteProject()) return res.status(200).json({ skipped: "another Vercel project owns this site" });
   if (!builtAt) {
     log({ ok: false, error: "api/_indexnow-built-at.js was not stamped by the build" });
     return res.status(500).json({ ok: false, error: "build time missing" });
