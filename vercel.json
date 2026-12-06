@@ -7,6 +7,18 @@
   "trailingSlash": false,
   "redirects": [
     {
+      "source": "/:path((?!api/).*)",
+      "has": [{ "type": "host", "value": "martinsmovers.com" }],
+      "destination": "https://www.martinsmover.com/:path",
+      "permanent": true
+    },
+    {
+      "source": "/:path((?!api/).*)",
+      "has": [{ "type": "host", "value": "www.martinsmovers.com" }],
+      "destination": "https://www.martinsmover.com/:path",
+      "permanent": true
+    },
+    {
       "source": "/residential",
       "destination": "/services/residential-moving",
       "permanent": true
