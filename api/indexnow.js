@@ -8,10 +8,12 @@
 // - One POST carries up to 10,000 URLs. 200 or 202 means received.
 //
 // Trigger: vercel.json runs a Vercel cron on /api/indexnow every hour at
-// minute 17, on production only. The build command (scripts/indexnow-stamp.js)
-// writes the build time into api/_indexnow-built-at.js, and only the first
-// cron run that falls 20 or more minutes after the build submits. Each
-// deploy is announced once, after it is live, with no stored state.
+// minute 17, on production only, signed with CRON_SECRET. The build command
+// (scripts/indexnow-stamp.js) writes the build time into
+// api/_indexnow-built-at.js, and only the first cron run that falls 20 or
+// more minutes after the build submits. Each deploy is announced once, after
+// it is live, with no stored state. Not announced: a rollback or a promote of
+// an older build, and a slot Vercel skips (crons are not retried).
 // Preview and local runs never submit: they answer with a dry run.
 // CommonJS with native fetch (Node 18+), no npm deps, like api/quote.js.
 
@@ -38,6 +40,9 @@ function isAnnouncementRun(builtAt, now) {
 
 function decodeXml(text) {
   return text
+    .replace(/^<!\[CDATA\[([\s\S]*)\]\]>$/, "$1")
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)))
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
@@ -46,7 +51,9 @@ function decodeXml(text) {
 }
 
 function locs(xml) {
-  return [...xml.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/gi)].map((m) => decodeXml(m[1]));
+  return [...xml.matchAll(/<(?:\w+:)?loc>\s*(<!\[CDATA\[[\s\S]*?\]\]>|[^<]+?)\s*<\/(?:\w+:)?loc>/gi)].map((m) =>
+    decodeXml(m[1] || "").trim(),
+  );
 }
 
 async function fetchText(url) {
@@ -55,6 +62,18 @@ async function fetchText(url) {
   return res.text();
 }
 
+const bareHost = (host) => host.toLowerCase().replace(/^www\./, "");
+
+// False for a duplicate or staging Vercel project built from this repo, which
+// must not announce the site a second time. Vercel sets
+// VERCEL_PROJECT_PRODUCTION_URL to the project's shortest production domain.
+function isSiteProject() {
+  const productionUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  if (!productionUrl) return true;
+  return bareHost(productionUrl) === bareHost(new URL(SITE_ORIGIN).host);
+}
+
+// Page URLs in the live sitemap on this site's own host, and the count before the cap.
 async function sitemapUrls() {
   const host = new URL(SITE_ORIGIN).host;
   const onHost = (u) => {
@@ -70,7 +89,8 @@ async function sitemapUrls() {
     const children = await Promise.all(pages.filter(onHost).map(async (u) => locs(await fetchText(u))));
     pages = children.flat();
   }
-  return [...new Set(pages.filter(onHost))].slice(0, MAX_URLS);
+  const all = [...new Set(pages.filter(onHost))];
+  return { urls: all.slice(0, MAX_URLS), total: all.length };
 }
 
 async function post(urlList) {
@@ -88,11 +108,12 @@ async function post(urlList) {
   return { status: res.status, body: (await res.text()).slice(0, 300) };
 }
 
-// Retries once after a rate limit, server error or network failure.
+// Retries once after a server error or network failure. A 429 is not
+// retried: IndexNow sends it for submissions it reads as spam.
 async function submit(urlList) {
   try {
     const first = await post(urlList);
-    if (first.status !== 429 && first.status < 500) return first;
+    if (first.status < 500) return first;
   } catch {
     // fall through to the single retry
   }
@@ -100,11 +121,15 @@ async function submit(urlList) {
   return post(urlList);
 }
 
+function log(entry) {
+  console.log(JSON.stringify({ event: "indexnow", ...entry }));
+}
+
+// Vercel signs cron calls with "Authorization: Bearer <CRON_SECRET>" when the
+// project has a CRON_SECRET environment variable.
 function fromCron(req) {
-  const headers = req.headers || {};
   const secret = process.env.CRON_SECRET;
-  if (secret) return headers.authorization === `Bearer ${secret}`;
-  return String(headers["user-agent"] || "").startsWith("vercel-cron/");
+  return Boolean(secret) && (req.headers || {}).authorization === `Bearer ${secret}`;
 }
 
 module.exports = async function handler(req, res) {
@@ -113,27 +138,37 @@ module.exports = async function handler(req, res) {
 
   if (process.env.VERCEL_ENV !== "production") {
     try {
-      const urls = await sitemapUrls();
-      return res.status(200).json({ mode: "dry-run", origin: SITE_ORIGIN, announceAt, urls: urls.length, sample: urls.slice(0, 3) });
+      const { urls, total } = await sitemapUrls();
+      const ok = urls.length > 0;
+      return res.status(ok ? 200 : 502).json({ mode: "dry-run", ok, origin: SITE_ORIGIN, announceAt, urls: total, sample: urls.slice(0, 3) });
     } catch (error) {
-      return res.status(502).json({ mode: "dry-run", origin: SITE_ORIGIN, announceAt, error: String(error) });
+      return res.status(502).json({ mode: "dry-run", ok: false, origin: SITE_ORIGIN, announceAt, error: String(error) });
     }
   }
 
+  if (!process.env.CRON_SECRET) {
+    log({ ok: false, error: "CRON_SECRET is not set, so the cron cannot be verified" });
+    return res.status(500).json({ ok: false, error: "not configured" });
+  }
   if (!fromCron(req)) return res.status(401).send("Unauthorized");
-  if (!builtAt || !isAnnouncementRun(builtAt, Date.now())) {
+  if (!isSiteProject()) return res.status(200).json({ skipped: "another Vercel project owns this site" });
+  if (!builtAt) {
+    log({ ok: false, error: "api/_indexnow-built-at.js was not stamped by the build" });
+    return res.status(500).json({ ok: false, error: "build time missing" });
+  }
+  if (!isAnnouncementRun(builtAt, Date.now())) {
     return res.status(200).json({ skipped: true, announceAt });
   }
 
   try {
-    const urls = await sitemapUrls();
+    const { urls, total } = await sitemapUrls();
     if (urls.length === 0) throw new Error(`sitemap has no URLs on ${SITE_ORIGIN}`);
     const result = await submit(urls);
     const ok = result.status === 200 || result.status === 202;
-    console.log(JSON.stringify({ event: "indexnow", ok, status: result.status, urls: urls.length, body: result.body }));
+    log({ ok, status: result.status, urls: urls.length, truncated: total - urls.length, body: result.body });
     return res.status(ok ? 200 : 502).json({ ok, status: result.status, urls: urls.length });
   } catch (error) {
-    console.log(JSON.stringify({ event: "indexnow", ok: false, error: String(error) }));
+    log({ ok: false, error: String(error) });
     return res.status(502).json({ ok: false, error: String(error) });
   }
 };
