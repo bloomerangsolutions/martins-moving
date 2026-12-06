@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "echo prebuilt-static",
+  "buildCommand": "node scripts/indexnow-stamp.js",
   "outputDirectory": ".",
   "installCommand": "echo skip-install",
   "cleanUrls": true,
@@ -45,5 +45,11 @@
         }
       ]
     }
+  ],
+  "functions": {
+    "api/indexnow.js": { "maxDuration": 60 }
+  },
+  "crons": [
+    { "path": "/api/indexnow", "schedule": "17 * * * *" }
   ]
 }
