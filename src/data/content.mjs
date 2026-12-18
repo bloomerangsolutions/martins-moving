@@ -255,16 +255,22 @@ export const corePages = [
   { slug: "contact", label: "Get Quote" },
   {
     slug: "privacy-policy", label: "Privacy Policy", title: "Privacy Policy | Martin's Moving",
-    metaDesc: "How Martin's Moving collects, uses, and protects the information you share when you request a quote or contact us.", keyword: "privacy policy", footer: true, noindexHint: true,
+    metaDesc: "How Martin's Moving collects, uses, and protects the information you share when you request a quote or contact us, and the tools this website uses.", keyword: "privacy policy", footer: true,
     content: {
       intro: [
-        "This policy explains what information Martin's Moving collects when you contact us or request a quote, and how we use it. We keep it simple because our use of your information is simple.",
+        "This policy explains what information Martin's Moving collects when you contact us, request a quote, or browse this website, and how we use it. We do not sell your information.",
+        "Last updated: December 18, 2026.",
       ],
       sections: [
-        { h: "What we collect", body: "When you request a quote or contact us, we collect the details you provide: your name, contact information, move details, and anything you choose to tell us. We do not collect more than we need to quote and schedule your move." },
-        { h: "How we use it", body: "We use your information to respond to your request, prepare an estimate, schedule your move, and follow up about your service. We do not sell your information." },
-        { h: "How we protect it", body: "We take reasonable steps to keep your information secure and limit access to it to the people who need it to serve you." },
-        { h: "Your choices", body: "You can ask us to update or remove your information, or to stop contacting you, at any time. Call (941) 809-5777 or use our contact page." },
+        { h: "What you send us", body: "The quote forms ask for your name and phone number, and optionally your email, move date, where you are moving from and to, and any details you want to add. We also note which page the form was sent from and the time. We use this to respond to your request, prepare an estimate, schedule your move, and follow up about your service. We do not collect more than we need for that." },
+        { h: "How your request reaches us", body: "When you send a form, it is emailed to our office through Resend, an email delivery service. A copy is also stored in Bloometrix, the customer request system our website team runs, so your request is not lost and we can follow up on it. Both handle your information only to deliver and keep track of your request." },
+        { h: "Phone calls", body: "If you call us, we see your phone number and use it to respond to you and to schedule and follow up on your move." },
+        { h: "Analytics and cookies", body: "This website uses Google Analytics to count visits and see which pages people use. It also uses Microsoft Clarity, which records how visitors scroll and click on pages so we can find parts of the site that are confusing. Both tools set cookies and collect information from your browser, such as pages viewed, device and browser type, and approximate location. Google and Microsoft handle this information under their own privacy policies. You can block or delete cookies in your browser settings, and the site still works without them." },
+        { h: "Fonts and hosting", body: "This website loads its fonts from Google Fonts, so your browser connects to Google when a page loads. The site is hosted on Vercel, which keeps standard server logs such as IP address and browser type to deliver the site and keep it secure." },
+        { h: "How we protect it", body: "We take reasonable steps to keep your information secure and limit access to it to the people who need it to serve you. We keep quote requests as long as we need them to serve you and keep our business records." },
+        { h: "Your choices", body: "You can ask us what information we have about you, ask us to update or delete it, or ask us to stop contacting you, at any time. Call (941) 809-5777 or use our contact page." },
+        { h: "Children", body: "This website is not meant for children under 13, and we do not knowingly collect information from them." },
+        { h: "Changes to this policy", body: "If we change how we handle your information, we will update this page and the date at the top." },
       ],
     },
   },
