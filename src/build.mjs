@@ -55,7 +55,7 @@ const reviews = core("reviews");
 await emit("reviews.html", genericPage({ slug: "reviews", label: "Customer Reviews", title: reviews.title, metaDesc: reviews.metaDesc, content: reviews.content, related: "services" }));
 await emit("contact.html", genericPage({ slug: "contact", label: "Get a Free Quote", title: "Contact Martin's Moving | Free Moving Quote", metaDesc: `Get a free moving quote from Martin's Moving. Serving ${site.serviceRegion}. Call ${site.phone} or use the form.`, related: "services", qa: `Reach Martin's Moving at ${site.phone}. Hours ${site.hoursDisplay}, plus 24/7 emergency service across ${site.serviceRegion}.`, bodyIntro: [`Call ${site.phone} for the fastest quote, or use the form below. We serve ${site.serviceRegion}, ${site.hoursDisplay}, with 24/7 emergency service.`, "Use the quote form to tell us your pickup, destination, home or office size, and preferred date, and we will send a written estimate."] }));
 const priv = core("privacy-policy");
-await emit("privacy-policy.html", genericPage({ slug: "privacy-policy", label: "Privacy Policy", title: priv.title, metaDesc: priv.metaDesc, content: priv.content, robots: "noindex,follow", related: "services" }), { index: false });
+await emit("privacy-policy.html", genericPage({ slug: "privacy-policy", label: "Privacy Policy", title: priv.title, metaDesc: priv.metaDesc, content: priv.content, related: "services" }));
 const acc = core("accessibility");
 await emit("accessibility.html", genericPage({ slug: "accessibility", label: "Accessibility Statement", title: acc.title, metaDesc: acc.metaDesc, content: acc.content, related: "services" }));
 
